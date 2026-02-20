@@ -1,5 +1,5 @@
-#include "NES.h"
-#include "Cartridge.h"
+#include "../include/NES.h"
+#include "../include/Cartridge.h"
 
 Cartridge::Cartridge(const std::string& sFileName)
 {

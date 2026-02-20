@@ -1,11 +1,11 @@
-#include <iostream>
+#include <iostream> 
 #include <sstream>
 
-#include "Bus.h"
-#include "nes6502.h"
+#include "../include/Bus.h"
+#include "../include/nes6502.h"
 
 #define OLC_PGE_APPLICATION
-#include "olcPixelGameEngine.h"
+#include "../include/olcPixelGameEngine.h"
 
 
 

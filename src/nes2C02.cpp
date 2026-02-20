@@ -1,4 +1,4 @@
-#include "NES.h"
+#include "../include/NES.h"
 
 
 nes2C02::nes2C02()

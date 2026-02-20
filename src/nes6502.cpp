@@ -1,4 +1,4 @@
-#include "NES.h"
+#include "../include/NES.h"
 
 nes6502::nes6502()
 {

@@ -1,5 +1,5 @@
-#include "NES.h"
-#include "Bus.h"
+#include "../include/NES.h"
+#include "../include/Bus.h"
 
 
 Bus::Bus()
