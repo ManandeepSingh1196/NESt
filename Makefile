@@ -1,10 +1,10 @@
 CC=g++
-SRC=src/main.cpp
+SRC=src/NES_2C02.cpp
 TARGET=build/NESt
 
 
 build: $(SRC)
-	$(CC) $(SRC) -0 $(TARGET)
+	$(CC) $(SRC) -o $(TARGET)
 
 clean: 
 	rm -f $(TARGET)
