@@ -4,7 +4,6 @@
 #include<vector>
 #include<memory>
 
-#include "NES.h"
 #include "Mapper.h"
 
 class Cartridge
@@ -18,18 +17,14 @@ public:
 public:
 
 	bool ImageValid();
-
-	enum MIRROR
-	{
-		HORIZONTAL,
-		VERTICAL,
-		ONESCREEN_LO,
-		ONESCREEN_HI,
-	} mirror = HORIZONTAL;
+	MIRROR Mirror();
+	std::shared_ptr<Mapper> GetMapper();
+	void reset();
 
 private:
 
 	bool bImageValid = false;
+	MIRROR hw_mirror = HORIZONTAL;
 
 	uint8_t nMapperID = 0;
 	uint8_t nPRGBanks = 0;
@@ -49,4 +44,3 @@ public:
 	bool ppuRead(uint16_t addr, uint8_t& data);
 	bool ppuWrite(uint16_t addr, uint8_t data);
 };
-

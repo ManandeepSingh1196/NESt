@@ -113,5 +113,13 @@ private:
 	uint8_t	read(uint16_t addr);									//creating both the read and
 	void	write(uint16_t addr, uint8_t data);						//write functions again
 
+	void	push(uint8_t data);
+	uint8_t	pop();
+	void	writeBack(uint8_t v);
+	uint8_t	branch(bool cond);
+	uint8_t	compare(uint8_t reg);
+	uint8_t	setZN(uint8_t v);
+	void	interrupt(uint16_t vector, uint8_t nCycles);
+
 };
 

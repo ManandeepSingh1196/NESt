@@ -41,6 +41,7 @@ public:
 private:
 	int16_t scanline = 0;
 	int16_t cycle = 0;
+	bool odd_frame = false;
 
 	union
 	{
@@ -105,9 +106,52 @@ private:
 		uint16_t reg = 0x0000;
 	};
 
+	loopy_register vram_addr;
+	loopy_register tram_addr;
+	uint8_t fine_x = 0x00;
+
 	uint8_t address_latch = 0x00;
 	uint8_t ppu_data_buffer = 0x00;
-	uint16_t ppu_address = 0x0000;
+
+	uint8_t bg_next_tile_id = 0x00;
+	uint8_t bg_next_tile_attrib = 0x00;
+	uint8_t bg_next_tile_lsb = 0x00;
+	uint8_t bg_next_tile_msb = 0x00;
+	uint16_t bg_shifter_pattern_lo = 0x0000;
+	uint16_t bg_shifter_pattern_hi = 0x0000;
+	uint16_t bg_shifter_attrib_lo = 0x0000;
+	uint16_t bg_shifter_attrib_hi = 0x0000;
+
+	struct sObjectAttributeEntry
+	{
+		uint8_t y;
+		uint8_t id;
+		uint8_t attribute;
+		uint8_t x;
+	};
+
+	sObjectAttributeEntry OAM[64];
+	uint8_t oam_addr = 0x00;
+
+	sObjectAttributeEntry spriteScanline[8];
+	uint8_t sprite_count = 0;
+	uint8_t sprite_shifter_pattern_lo[8];
+	uint8_t sprite_shifter_pattern_hi[8];
+
+	bool bSpriteZeroHitPossible = false;
+	bool bSpriteZeroBeingRendered = false;
+
+	void IncrementScrollX();
+	void IncrementScrollY();
+	void TransferAddressX();
+	void TransferAddressY();
+	void LoadBackgroundShifters();
+	void UpdateShifters();
+	bool RenderingEnabled();
+
+public:
+	uint8_t* pOAM = (uint8_t*)OAM;
+	bool nmi = false;
 
 public: 
 
@@ -128,6 +172,6 @@ public :
 
 	void ConnectCartridge(const std::shared_ptr<Cartridge>& cartridge);
 	void clock();
+	void reset();
 
 };
-

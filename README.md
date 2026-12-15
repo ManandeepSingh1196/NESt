@@ -24,20 +24,20 @@ This project is primarily educational, built to understand the NES hardware at a
 
 ### Implemented
 
-* Complete 6502 CPU implementation with accurate instruction behavior
-* CPU memory bus connecting RAM, PPU, and cartridge
-* iNES ROM loading and header parsing
-* Mapper 0 (NROM) support
-* Partial PPU implementation for background rendering
-* CPU debugging tools including disassembly and step execution
+* 6502 CPU with all official opcodes (passes the nestest official-opcode run)
+* CPU memory bus connecting RAM, PPU, APU, controllers and cartridge
+* iNES ROM loading, with trainer skipping and CHR RAM
+* Mappers 0 (NROM), 1 (MMC1), 2 (UxROM), 3 (CNROM), 4 (MMC3) and 66 (GxROM)
+* PPU with scrolling, sprites (8x8 and 8x16), sprite zero hit, OAM DMA and nametable mirroring
+* APU with both pulse channels, triangle and noise, played through PulseAudio
+* Keyboard controller input
+* Debug view: CPU state, disassembly, palettes and pattern tables
 
-### In Progress
+### Not Yet Implemented
 
-* Sprite rendering and OAM logic
-* APU (audio processing unit)
-* Controller input
-* Additional cartridge mappers
-* Timing and synchronization improvements
+* APU DMC channel
+* Unofficial 6502 opcodes
+* Save files for battery-backed PRG RAM
 
 ---
 
@@ -45,8 +45,9 @@ This project is primarily educational, built to understand the NES hardware at a
 
 ### Requirements
 
-* C++17 compatible compiler (GCC, Clang, or MSVC)
-* CMake 3.15 or newer
+* C++17 compiler (GCC or Clang) and `make`
+* X11, OpenGL and libpng development libraries (for olcPixelGameEngine)
+* PulseAudio client library (`libpulse`) for sound
 * A `.nes` ROM file for testing
 
 ### Build Steps
@@ -54,27 +55,42 @@ This project is primarily educational, built to understand the NES hardware at a
 ```bash
 git clone https://github.com/ManandeepSingh1196/NESt.git
 cd NESt
-mkdir build
-cd build
-cmake ..
 make
 ```
 
 ### Running
 
 ```bash
-./NESt path/to/rom.nes
+./build/NESt path/to/rom.nes   # defaults to nestest.nes
+make run ROM=path/to/rom.nes
+make test                      # headless CPU check against nestest.nes
 ```
+
+### Controls
+
+| Key | Action |
+|-----|--------|
+| Arrow keys | D-pad |
+| X / Z | A / B |
+| S / A | Start / Select |
+| Space | Pause / resume |
+| R | Reset |
+| D | Toggle debug view |
+| C / F | Step one instruction / one frame (while paused) |
+| P | Cycle palette in debug view |
 
 ---
 
 ## Project Structure
 
-* `cpu/` — 6502 CPU core and instruction definitions
-* `ppu/` — NES Picture Processing Unit logic
-* `bus/` — Memory bus and device routing
-* `cartridge/` — ROM loading and mapper logic
-* `debug/` — Disassembler and step tools
+* `include/` — headers (plus the single-header olcPixelGameEngine)
+* `src/nes6502.cpp` — 6502 CPU core and disassembler
+* `src/nes2C02.cpp` — NES Picture Processing Unit logic
+* `src/nes2A03.cpp` — Audio Processing Unit
+* `src/Bus.cpp` — memory bus and device routing
+* `src/Cartridge.cpp`, `src/Mapper*.cpp` — ROM loading and mapper logic
+* `src/NES_2C02.cpp` — entry point, input, audio output and debug view
+* `tests/nestest.cpp` — headless CPU test runner
 
 The design keeps components decoupled so future features like new mappers or audio can be added cleanly.
 

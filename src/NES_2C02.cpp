@@ -1,8 +1,11 @@
 #include <iostream> 
 #include <sstream>
 
-#include "../include/Bus.h"
-#include "../include/nes6502.h"
+#include <vector>
+
+#include <pulse/simple.h>
+
+#include "../include/NES.h"
 
 #define OLC_PGE_APPLICATION
 #include "../include/olcPixelGameEngine.h"
@@ -12,14 +15,20 @@
 class Demo_olc2C02 : public olc::PixelGameEngine
 {
 public:
-	Demo_olc2C02() { sAppName = "olc2C02 Demonstration"; }
+	Demo_olc2C02(const std::string& rom) : sRomPath(rom) { sAppName = "NESt"; }
 
 private:
 	// The NES
+	std::string sRomPath;
 	Bus nes;
 	std::shared_ptr<Cartridge> cart;
-	bool bEmulationRun = false;
+	bool bEmulationRun = true;
+	bool bDebugView = false;
 	float fResidualTime = 0.0f;
+
+	static constexpr uint32_t nSampleRate = 44100;
+	pa_simple* pAudio = nullptr;
+	std::vector<float> vSamples;
 
 	uint8_t nSelectedPalette = 0x00;
 
@@ -105,9 +114,9 @@ private:
 	bool OnUserCreate()
 	{
 		// Load the cartridge
-		cart = std::make_shared<Cartridge>("Super Mario Bros. 2 (USA) (Rev 1).nes");
+		cart = std::make_shared<Cartridge>(sRomPath);
 		if (!cart->ImageValid()) {
-			std::cout << "Invalid ROM!" << std::endl;
+			std::cout << "Invalid ROM: " << sRomPath << std::endl;
 			return false;  // exits cleanly
 		}
 
@@ -119,24 +128,77 @@ private:
 
 		// Reset NES
 		nes.reset();
+
+		pa_sample_spec spec = { PA_SAMPLE_FLOAT32NE, nSampleRate, 1 };
+		pa_buffer_attr attr = { (uint32_t)-1, nSampleRate / 20 * sizeof(float), (uint32_t)-1, (uint32_t)-1, (uint32_t)-1 };
+		pAudio = pa_simple_new(nullptr, "NESt", PA_STREAM_PLAYBACK, nullptr, "NES", &spec, nullptr, &attr, nullptr);
+		if (pAudio == nullptr)
+			std::cout << "No audio output, running silent" << std::endl;
+		nes.SetSampleFrequency(nSampleRate);
 		return true;
+	}
+
+	bool OnUserDestroy()
+	{
+		if (pAudio != nullptr)
+		{
+			pa_simple_drain(pAudio, nullptr);
+			pa_simple_free(pAudio);
+		}
+		return true;
+	}
+
+	void EmulateFrame()
+	{
+		vSamples.clear();
+		do
+		{
+			if (nes.clock())
+				vSamples.push_back(nes.dAudioSample);
+		} while (!nes.ppu.frame_complete);
+		nes.ppu.frame_complete = false;
+
+		if (pAudio != nullptr)
+			pa_simple_write(pAudio, vSamples.data(), vSamples.size() * sizeof(float), nullptr);
+	}
+
+	bool AudioNeedsFrame()
+	{
+		pa_usec_t latency = pa_simple_get_latency(pAudio, nullptr);
+		return latency < 50000;
+	}
+
+	void ReadController()
+	{
+		nes.controller[0] = 0x00;
+		nes.controller[0] |= GetKey(olc::Key::X).bHeld ? 0x80 : 0x00;
+		nes.controller[0] |= GetKey(olc::Key::Z).bHeld ? 0x40 : 0x00;
+		nes.controller[0] |= GetKey(olc::Key::A).bHeld ? 0x20 : 0x00;
+		nes.controller[0] |= GetKey(olc::Key::S).bHeld ? 0x10 : 0x00;
+		nes.controller[0] |= GetKey(olc::Key::UP).bHeld ? 0x08 : 0x00;
+		nes.controller[0] |= GetKey(olc::Key::DOWN).bHeld ? 0x04 : 0x00;
+		nes.controller[0] |= GetKey(olc::Key::LEFT).bHeld ? 0x02 : 0x00;
+		nes.controller[0] |= GetKey(olc::Key::RIGHT).bHeld ? 0x01 : 0x00;
 	}
 
 	bool OnUserUpdate(float fElapsedTime)
 	{
 		Clear(olc::DARK_BLUE);
-
-
+		ReadController();
 
 		if (bEmulationRun)
 		{
-			if (fResidualTime > 0.0f)
+			if (pAudio != nullptr)
+			{
+				for (int i = 0; i < 4 && AudioNeedsFrame(); i++)
+					EmulateFrame();
+			}
+			else if (fResidualTime > 0.0f)
 				fResidualTime -= fElapsedTime;
 			else
 			{
 				fResidualTime += (1.0f / 60.0f) - fElapsedTime;
-				do { nes.clock(); } while (!nes.ppu.frame_complete);
-				nes.ppu.frame_complete = false;
+				EmulateFrame();
 			}
 		}
 		else
@@ -166,19 +228,34 @@ private:
 
 		if (GetKey(olc::Key::P).bPressed) (++nSelectedPalette) &= 0x07;
 
-		DrawCpu(516, 2);
-		DrawCode(516, 72, 26);
+		if (GetKey(olc::Key::D).bPressed) bDebugView = !bDebugView;
 
-		const int nSwatchSize = 6;
-		for (int p = 0; p < 8; p++)
-			for (int s = 0; s < 4; s++)
-				FillRect(516 + p * (nSwatchSize * 5) + s * nSwatchSize, 340,
-					nSwatchSize, nSwatchSize, nes.ppu.GetColourFromPaletteRam(p, s));
+		if (bDebugView)
+		{
+			DrawCpu(516, 2);
+			DrawCode(516, 72, 26);
 
-		DrawRect(516 + nSelectedPalette * (nSwatchSize * 5) - 1, 339, (nSwatchSize * 4), nSwatchSize, olc::WHITE);
+			const int nSwatchSize = 6;
+			for (int p = 0; p < 8; p++)
+				for (int s = 0; s < 4; s++)
+					FillRect(516 + p * (nSwatchSize * 5) + s * nSwatchSize, 340,
+						nSwatchSize, nSwatchSize, nes.ppu.GetColourFromPaletteRam(p, s));
 
-		DrawSprite(516, 348, &nes.ppu.GetPatternTable(0, nSelectedPalette));
-		DrawSprite(648, 348, &nes.ppu.GetPatternTable(1, nSelectedPalette));
+			DrawRect(516 + nSelectedPalette * (nSwatchSize * 5) - 1, 339, (nSwatchSize * 4), nSwatchSize, olc::WHITE);
+
+			DrawSprite(516, 348, &nes.ppu.GetPatternTable(0, nSelectedPalette));
+			DrawSprite(648, 348, &nes.ppu.GetPatternTable(1, nSelectedPalette));
+		}
+		else
+		{
+			DrawString(516, 2, "SPACE  run/pause");
+			DrawString(516, 14, "R      reset");
+			DrawString(516, 26, "D      debug view");
+			DrawString(516, 38, "C / F  step instr/frame");
+			DrawString(516, 58, "Arrows d-pad");
+			DrawString(516, 70, "X / Z  A / B");
+			DrawString(516, 82, "S / A  Start / Select");
+		}
 
 		DrawSprite(0, 0, &nes.ppu.GetScreen(), 2);
 		return true;
@@ -189,9 +266,9 @@ private:
 
 
 
-int main()
+int main(int argc, char* argv[])
 {
-	Demo_olc2C02 demo;
+	Demo_olc2C02 demo(argc > 1 ? argv[1] : "nestest.nes");
 	demo.Construct(780, 480, 2, 2);
 	demo.Start();
 	return 0;

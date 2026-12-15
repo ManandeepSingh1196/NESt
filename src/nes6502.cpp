@@ -46,7 +46,8 @@ void nes6502::clock()
 	if (cycles == 0)
 	{
 		opcode = read(pc);
-		pc++;	
+		SetFlag(U, true);
+		pc++;
 
 		cycles = lookup[opcode].cycles;
 
@@ -55,233 +56,138 @@ void nes6502::clock()
 		uint8_t additional_cycle2 = (this->*lookup[opcode].operate)();				//if page ends, so
 
 		cycles += (additional_cycle1 & additional_cycle2);							//increase a cycle if both functions request
+		SetFlag(U, true);
 	}
 
+	clock_count++;
 	cycles--;
+}
+
+void nes6502::push(uint8_t d)
+{
+	write(0x0100 + stkp, d);
+	stkp--;
+}
+
+uint8_t nes6502::pop()
+{
+	stkp++;
+	return read(0x0100 + stkp);
 }
 
 //Addressing Modes
 
-//IMPLIED
 uint8_t nes6502::IMP()
 {
 	fetched = a;
 	return 0;
 }
 
-//IMMEDIATE
 uint8_t nes6502::IMM()
 {
-	pc++;
-	return 0;	
+	addr_abs = pc++;
+	return 0;
 }
 
-//ZERO PAGE 
+//ZERO PAGE
 uint8_t nes6502::ZP0()
 {
-	addr_abs = read(pc);
-	pc++;
-
-	addr_abs &= 0XFF;
+	addr_abs = read(pc++) & 0x00FF;
 	return 0;
 }
 
-//ZERO PAGE OFFSET WITH X REGISTER
 uint8_t nes6502::ZPX()
 {
-	addr_abs = (read(pc) + x);
-	pc++;
-
-	addr_abs &= 0XFF;
+	addr_abs = (read(pc++) + x) & 0x00FF;
 	return 0;
 }
 
-//ZERO PAGE OFFSET WITH Y REGISTER
 uint8_t nes6502::ZPY()
 {
-	addr_abs = (read(pc) + y);
-	pc++;
-
-	addr_abs &= 0XFF;
+	addr_abs = (read(pc++) + y) & 0x00FF;
 	return 0;
 }
 
-//RELATIVE
 uint8_t nes6502::REL()
 {
-	addr_rel = read(pc);
-	pc++;
-
+	addr_rel = read(pc++);
 	if (addr_rel & 0x80)
 		addr_rel |= 0xFF00;
-
 	return 0;
 }
 
 //ABSOLUTE
 uint8_t nes6502::ABS()
 {
-	uint16_t low = read(pc);
-	pc++;
-	uint16_t high = read(pc);
-	pc++;
-
-	addr_abs = (high << 8) | low;
+	uint16_t lo = read(pc++);
+	uint16_t hi = read(pc++);
+	addr_abs = (hi << 8) | lo;
 	return 0;
 }
 
-//ABSOLUTE OFFSET WITH X
 uint8_t nes6502::ABX()
 {
-	uint16_t low = read(pc);
-	pc++;
-	uint16_t high = read(pc);
-	pc++;
-
-	addr_abs = (high << 8) | low;
-	addr_abs += x;
-
-	if ((addr_abs & 0xFF00) != (high << 8))
-		return 1;
-	else
-		return 0;
+	uint16_t lo = read(pc++);
+	uint16_t hi = read(pc++);
+	addr_abs = ((hi << 8) | lo) + x;
+	return ((addr_abs & 0xFF00) != (hi << 8)) ? 1 : 0;
 }
 
-//ABSOLUTE OFFSET WITH Y
 uint8_t nes6502::ABY()
 {
-	uint16_t low = read(pc);
-	pc++;
-	uint16_t high = read(pc);
-	pc++;
-
-	addr_abs = (high << 8) | low;
-	addr_abs += y;
-
-	if ((addr_abs & 0xFF00) != (high << 8))
-		return 1;
-	else
-		return 0;
+	uint16_t lo = read(pc++);
+	uint16_t hi = read(pc++);
+	addr_abs = ((hi << 8) | lo) + y;
+	return ((addr_abs & 0xFF00) != (hi << 8)) ? 1 : 0;
 }
 
 uint8_t nes6502::IND()
 {
-	uint16_t low = read(pc);
-	pc++;
-	uint16_t high = read(pc);
-	pc++;
+	uint16_t lo = read(pc++);
+	uint16_t hi = read(pc++);
+	uint16_t ptr = (hi << 8) | lo;
 
-	uint16_t ptr = (high << 8) | low;
-
-	//There is a bug in the physical 6502, where if the low byte is at the end of the page (0XFF) and reads to the next,
-	//it actuallly wraps back to the beginning of the page, rather than moving to the next.
-	//This causes the return of an invalid address. To emulate the CPU, we need to emulate this bug
-	
-	if (low == 0x00FF)													//Simulating the bug
-		addr_abs = (read(ptr & 0xFF00) << 8) | read(ptr + 0);
-
-	else																//Normal Behaviour
-		addr_abs = (read(ptr + 1) << 8) | read(ptr + 0);
-
+	if (lo == 0x00FF)
+		addr_abs = (read(ptr & 0xFF00) << 8) | read(ptr);
+	else
+		addr_abs = (read(ptr + 1) << 8) | read(ptr);
 	return 0;
 }
 
 uint8_t nes6502::IZX()
 {
-	uint16_t ptr = read(pc);
-	pc++;
-
-	uint16_t low = read((uint16_t)(ptr + (uint16_t)x) & 0x00FF);
-	uint16_t high = read((uint16_t)(ptr + (uint16_t)x + 1) & 0x00FF);
-
-	addr_abs = (high << 8) | low;
-
+	uint16_t t = read(pc++);
+	uint16_t lo = read((uint16_t)(t + x) & 0x00FF);
+	uint16_t hi = read((uint16_t)(t + x + 1) & 0x00FF);
+	addr_abs = (hi << 8) | lo;
 	return 0;
 }
 
 uint8_t nes6502::IZY()
 {
-	uint16_t ptr = read(pc);
-	pc++;
-
-	uint16_t low = read(ptr & 0x00FF);
-	uint16_t high = read((ptr + 1) & 0x00FF);
-
-	addr_abs = (high << 8) | low;
-	addr_abs += y;
-
-	if ((addr_abs & 0xFF00) != (high << 8))
-		return 1;
-	else
-		return 0;
+	uint16_t t = read(pc++);
+	uint16_t lo = read(t & 0x00FF);
+	uint16_t hi = read((t + 1) & 0x00FF);
+	addr_abs = ((hi << 8) | lo) + y;
+	return ((addr_abs & 0xFF00) != (hi << 8)) ? 1 : 0;
 }
 
 uint8_t nes6502::fetch()
 {
-	if (!(lookup[opcode].addrmode == &nes6502::IMP))
+	if (lookup[opcode].addrmode != &nes6502::IMP)
 		fetched = read(addr_abs);
 	return fetched;
 }
 
-uint8_t nes6502::AND()
-{
-	fetch();
-	a &= fetched;
-
-	SetFlag(Z, a == 0x00);
-	SetFlag(N, a & 0x80);
-	return 1;
-}
-
-uint8_t nes6502::BCS()
-{
-	if (GetFlag(C) == 1)
-	{
-		cycles++;
-		addr_abs = pc + addr_rel;
-
-		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
-			cycles++;
-
-		pc = addr_abs;
-	}
-	return 0;
-}
-
-uint8_t nes6502::CLC()
-{
-	SetFlag(C, false);
-	return 0;
-}
-
-uint8_t nes6502::CLD()
-{
-	SetFlag(D, false);
-	return 0;
-}
-
-uint8_t nes6502::CLI()
-{
-	SetFlag(I, false);
-	return 0;
-}
-
-uint8_t nes6502::CLV()
-{
-	SetFlag(V, false);
-	return 0;
-}
 
 uint8_t nes6502::ADC()
 {
 	fetch();
-
 	temp = (uint16_t)a + (uint16_t)fetched + (uint16_t)GetFlag(C);
-
 	SetFlag(C, temp > 255);
-	SetFlag(V, (~((uint16_t)a ^ (uint16_t)fetched) & ((uint16_t)a ^ (uint16_t)temp)) & 0x0080);
+	SetFlag(Z, (temp & 0x00FF) == 0);
+	SetFlag(V, (~((uint16_t)a ^ (uint16_t)fetched) & ((uint16_t)a ^ temp)) & 0x0080);
 	SetFlag(N, temp & 0x80);
-
 	a = temp & 0x00FF;
 	return 1;
 }
@@ -289,151 +195,124 @@ uint8_t nes6502::ADC()
 uint8_t nes6502::SBC()
 {
 	fetch();
-
 	uint16_t m = ((uint16_t)fetched) ^ 0x00FF;
-
 	temp = (uint16_t)a + m + (uint16_t)GetFlag(C);
-
 	SetFlag(C, temp & 0xFF00);
-	SetFlag(Z, ((temp & 0x00FF) == 0));
+	SetFlag(Z, (temp & 0x00FF) == 0);
 	SetFlag(V, (temp ^ (uint16_t)a) & (temp ^ m) & 0x0080);
 	SetFlag(N, temp & 0x0080);
-
 	a = temp & 0x00FF;
 	return 1;
 }
 
-uint8_t nes6502::BCC()
+uint8_t nes6502::AND()
 {
-	if (GetFlag(C) == 0)
-	{
-		cycles++;
-		addr_abs = pc + addr_rel;
+	fetch();
+	a &= fetched;
+	SetFlag(Z, a == 0x00);
+	SetFlag(N, a & 0x80);
+	return 1;
+}
 
-		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
-			cycles++;
+uint8_t nes6502::EOR()
+{
+	fetch();
+	a ^= fetched;
+	SetFlag(Z, a == 0x00);
+	SetFlag(N, a & 0x80);
+	return 1;
+}
 
-		pc = addr_abs;
-	}
-	return 0;
+uint8_t nes6502::ORA()
+{
+	fetch();
+	a |= fetched;
+	SetFlag(Z, a == 0x00);
+	SetFlag(N, a & 0x80);
+	return 1;
+}
+
+void nes6502::writeBack(uint8_t v)
+{
+	if (lookup[opcode].addrmode == &nes6502::IMP)
+		a = v;
+	else
+		write(addr_abs, v);
 }
 
 uint8_t nes6502::ASL()
 {
 	fetch();
 	temp = (uint16_t)fetched << 1;
-
 	SetFlag(C, (temp & 0xFF00) > 0);
-	SetFlag(Z, (temp & 0x00FF) == 0);
+	SetFlag(Z, (temp & 0x00FF) == 0x00);
 	SetFlag(N, temp & 0x80);
-
-	if (lookup[opcode].addrmode == &nes6502::IMP)
-		a = temp & 0x00FF;
-	else
-		write(addr_abs, temp & 0x00FF);
-
+	writeBack(temp & 0x00FF);
 	return 0;
 }
 
-uint8_t nes6502::BEQ()
+uint8_t nes6502::LSR()
 {
-	if (GetFlag(Z) == 1)
+	fetch();
+	SetFlag(C, fetched & 0x0001);
+	temp = fetched >> 1;
+	SetFlag(Z, (temp & 0x00FF) == 0x0000);
+	SetFlag(N, temp & 0x0080);
+	writeBack(temp & 0x00FF);
+	return 0;
+}
+
+uint8_t nes6502::ROL()
+{
+	fetch();
+	temp = (uint16_t)(fetched << 1) | GetFlag(C);
+	SetFlag(C, temp & 0xFF00);
+	SetFlag(Z, (temp & 0x00FF) == 0x0000);
+	SetFlag(N, temp & 0x0080);
+	writeBack(temp & 0x00FF);
+	return 0;
+}
+
+uint8_t nes6502::ROR()
+{
+	fetch();
+	temp = (uint16_t)(GetFlag(C) << 7) | (fetched >> 1);
+	SetFlag(C, fetched & 0x01);
+	SetFlag(Z, (temp & 0x00FF) == 0x00);
+	SetFlag(N, temp & 0x0080);
+	writeBack(temp & 0x00FF);
+	return 0;
+}
+
+uint8_t nes6502::branch(bool cond)
+{
+	if (cond)
 	{
 		cycles++;
 		addr_abs = pc + addr_rel;
-
 		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
 			cycles++;
-
 		pc = addr_abs;
 	}
 	return 0;
 }
 
-uint8_t nes6502::BMI()
-{
-	if (GetFlag(N) == 1)
-	{
-		cycles++;
-		addr_abs = pc + addr_rel;
-
-		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
-			cycles++;
-
-		pc = addr_abs;
-	}
-	return 0;
-}
-
-uint8_t nes6502::BNE()
-{
-	if (GetFlag(Z) == 0)
-	{
-		cycles++;
-		addr_abs = pc + addr_rel;
-
-		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
-			cycles++;
-
-		pc = addr_abs;
-	}
-	return 0;
-}
-
-uint8_t nes6502::BPL()
-{
-	if (GetFlag(N) == 0)
-	{
-		cycles++;
-		addr_abs = pc + addr_rel;
-
-		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
-			cycles++;
-
-		pc = addr_abs;
-	}
-	return 0;
-}
-
-uint8_t nes6502::BVC()
-{
-	if (GetFlag(V) == 0)
-	{
-		cycles++;
-		addr_abs = pc + addr_rel;
-
-		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
-			cycles++;
-
-		pc = addr_abs;
-	}
-	return 0;
-}
-
-uint8_t nes6502::BVS()
-{
-	if (GetFlag(V) == 1)
-	{
-		cycles++;
-		addr_abs = pc + addr_rel;
-
-		if ((addr_abs & 0xFF00) != (pc & 0xFF00))
-			cycles++;
-
-		pc = addr_abs;
-	}
-	return 0;
-}
+uint8_t nes6502::BCC() { return branch(GetFlag(C) == 0); }
+uint8_t nes6502::BCS() { return branch(GetFlag(C) == 1); }
+uint8_t nes6502::BEQ() { return branch(GetFlag(Z) == 1); }
+uint8_t nes6502::BNE() { return branch(GetFlag(Z) == 0); }
+uint8_t nes6502::BMI() { return branch(GetFlag(N) == 1); }
+uint8_t nes6502::BPL() { return branch(GetFlag(N) == 0); }
+uint8_t nes6502::BVC() { return branch(GetFlag(V) == 0); }
+uint8_t nes6502::BVS() { return branch(GetFlag(V) == 1); }
 
 uint8_t nes6502::BIT()
 {
 	fetch();
 	temp = a & fetched;
-
 	SetFlag(Z, (temp & 0x00FF) == 0x00);
 	SetFlag(N, fetched & (1 << 7));
 	SetFlag(V, fetched & (1 << 6));
-
 	return 0;
 }
 
@@ -442,133 +321,76 @@ uint8_t nes6502::BRK()
 	pc++;
 
 	SetFlag(I, 1);
-	write(0x0100 + stkp, (pc >> 8) & 0x00FF);
-	stkp--;
-	write(0x0100 + stkp, pc & 0x00FF);
-	stkp--;
+	push((pc >> 8) & 0x00FF);
+	push(pc & 0x00FF);
 
 	SetFlag(B, 1);
-	write(0x0100 + stkp, status);
-	stkp--;
+	push(status);
 	SetFlag(B, 0);
 
 	pc = (uint16_t)read(0xFFFE) | ((uint16_t)read(0xFFFF) << 8);
 	return 0;
 }
 
-uint8_t nes6502::CMP()
+uint8_t nes6502::CLC() { SetFlag(C, false); return 0; }
+uint8_t nes6502::CLD() { SetFlag(D, false); return 0; }
+uint8_t nes6502::CLI() { SetFlag(I, false); return 0; }
+uint8_t nes6502::CLV() { SetFlag(V, false); return 0; }
+uint8_t nes6502::SEC() { SetFlag(C, true); return 0; }
+uint8_t nes6502::SED() { SetFlag(D, true); return 0; }
+uint8_t nes6502::SEI() { SetFlag(I, true); return 0; }
+
+uint8_t nes6502::compare(uint8_t reg)
 {
 	fetch();
-	temp = (uint16_t)a - (uint16_t)fetched;
-
-	SetFlag(C, a >= fetched);
+	temp = (uint16_t)reg - (uint16_t)fetched;
+	SetFlag(C, reg >= fetched);
 	SetFlag(Z, (temp & 0x00FF) == 0x0000);
 	SetFlag(N, temp & 0x0080);
-
 	return 1;
 }
 
-uint8_t nes6502::CPX()
-{
-	fetch();
-	temp = (uint16_t)x - (uint16_t)fetched;
-
-	SetFlag(C, x >= fetched);
-	SetFlag(Z, (temp & 0x00FF) == 0x0000);
-	SetFlag(N, temp & 0x0080);
-
-	return 0;
-}
-
-uint8_t nes6502::CPY()
-{
-	fetch();
-
-	temp = (uint16_t)y - (uint16_t)fetched;
-	SetFlag(C, y >= fetched);
-	SetFlag(Z, (temp & 0x00FF) == 0x0000);
-	SetFlag(N, temp & 0x0080);
-
-	return 0;
-}
+uint8_t nes6502::CMP() { return compare(a); }
+uint8_t nes6502::CPX() { compare(x); return 0; }
+uint8_t nes6502::CPY() { compare(y); return 0; }
 
 uint8_t nes6502::DEC()
 {
 	fetch();
 	temp = fetched - 1;
-
 	write(addr_abs, temp & 0x00FF);
 	SetFlag(Z, (temp & 0x00FF) == 0x0000);
 	SetFlag(N, temp & 0x0080);
-
 	return 0;
 }
 
-uint8_t nes6502::DEX()
-{
-	x--;
-
-	SetFlag(Z, x == 0x00);
-	SetFlag(N, x & 0x80);
-
-	return 0;
-}
-
-uint8_t nes6502::DEY()
-{
-	y--;
-
-	SetFlag(Z, y == 0x00);
-	SetFlag(N, y & 0x80);
-
-	return 0;
-}
-
-uint8_t nes6502::EOR()
-{
-	fetch();
-	a ^= fetched;
-
-	SetFlag(Z, a == 0x00);
-	SetFlag(N, a & 0x80);
-
-	return 1;
-}
-
-// Increment value at memory address
 uint8_t nes6502::INC()
 {
 	fetch();
 	temp = fetched + 1;
-
 	write(addr_abs, temp & 0x00FF);
 	SetFlag(Z, (temp & 0x00FF) == 0x0000);
 	SetFlag(N, temp & 0x0080);
-
 	return 0;
 }
 
-// Incrrement X register
-uint8_t nes6502::INX()
+uint8_t nes6502::setZN(uint8_t v)
 {
-	x++;
-
-	SetFlag(Z, x == 0x00);
-	SetFlag(N, x & 0x80);
-
+	SetFlag(Z, v == 0x00);
+	SetFlag(N, v & 0x80);
 	return 0;
 }
 
-// Increment Y register
-uint8_t nes6502::INY()
-{
-	y++;
-
-	SetFlag(Z, y == 0x00);
-	SetFlag(N, y & 0x80);
-
-	return 0;
-}
+uint8_t nes6502::DEX() { x--; return setZN(x); }
+uint8_t nes6502::DEY() { y--; return setZN(y); }
+uint8_t nes6502::INX() { x++; return setZN(x); }
+uint8_t nes6502::INY() { y++; return setZN(y); }
+uint8_t nes6502::TAX() { x = a; return setZN(x); }
+uint8_t nes6502::TAY() { y = a; return setZN(y); }
+uint8_t nes6502::TSX() { x = stkp; return setZN(x); }
+uint8_t nes6502::TXA() { a = x; return setZN(a); }
+uint8_t nes6502::TYA() { a = y; return setZN(a); }
+uint8_t nes6502::TXS() { stkp = x; return 0; }
 
 uint8_t nes6502::JMP()
 {
@@ -579,297 +401,70 @@ uint8_t nes6502::JMP()
 uint8_t nes6502::JSR()
 {
 	pc--;
-
-	write(0x0100 + stkp, (pc >> 8) & 0x00FF);
-	stkp--;
-	write(0x0100 + stkp, pc & 0x00FF);
-	stkp--;
-
+	push((pc >> 8) & 0x00FF);
+	push(pc & 0x00FF);
 	pc = addr_abs;
 	return 0;
 }
 
-// Load the accumulator
-uint8_t nes6502::LDA()
-{
-	fetch();
-	a = fetched;
-
-	SetFlag(Z, a == 0x00);
-	SetFlag(N, a & 0x80);
-
-	return 1;
-}
-
-// Load the X register
-uint8_t nes6502::LDX()
-{
-	fetch();
-	x = fetched;
-
-	SetFlag(Z, x == 0x00);
-	SetFlag(N, x & 0x80);
-
-	return 1;
-}
-
-// Load the Y register
-uint8_t nes6502::LDY()
-{
-	fetch();
-	y = fetched;
-
-	SetFlag(Z, y == 0x00);
-	SetFlag(N, y & 0x80);
-
-	return 1;
-}
-
-uint8_t nes6502::LSR()
-{
-	fetch();
-	SetFlag(C, fetched & 0x0001);
-
-	temp = fetched >> 1;
-	SetFlag(Z, (temp & 0x00FF) == 0x0000);
-	SetFlag(N, (temp & 0x0080));
-
-	if (lookup[opcode].addrmode == &nes6502::IMP)
-		a = temp & 0x00FF;
-	else
-		write(addr_abs, temp & 0x00FF);
-
-	return 0;
-}
+uint8_t nes6502::LDA() { fetch(); a = fetched; setZN(a); return 1; }
+uint8_t nes6502::LDX() { fetch(); x = fetched; setZN(x); return 1; }
+uint8_t nes6502::LDY() { fetch(); y = fetched; setZN(y); return 1; }
 
 uint8_t nes6502::NOP()
 {
 	switch (opcode) {
-	case 0x1C:
-	case 0x3C:
-	case 0x5C:
-	case 0x7C:
-	case 0xDC:
-	case 0xFC:
+	case 0x1C: case 0x3C: case 0x5C: case 0x7C: case 0xDC: case 0xFC:
 		return 1;
-		break;
 	}
 	return 0;
 }
 
+uint8_t nes6502::PHA() { push(a); return 0; }
 
-// Bitwise Logic OR
-uint8_t nes6502::ORA()
-{
-	fetch();
-	
-	a |= fetched;
-
-	SetFlag(Z, a == 0x00);
-	SetFlag(N, a & 0x80);
-
-	return 1;
-}
-
-// Push accumulator to stack
-uint8_t nes6502::PHA()
-{
-	write(0x100 + stkp, a);
-	stkp--;
-	return 0;
-}
-
-// Push status register to stack
 uint8_t nes6502::PHP()
 {
-	write(0x100 + stkp, status | B | U);
-
+	push(status | B | U);
 	SetFlag(B, 0);
 	SetFlag(U, 0);
-
-	stkp--;
 	return 0;
 }
 
-// Pop accumulator from stack
 uint8_t nes6502::PLA()
 {
-	stkp++;
-	a = read(0x100 + stkp);
-
-	SetFlag(Z, a == 0x00);
-	SetFlag(N, a & 0x80);
-
-	return 0;	
+	a = pop();
+	return setZN(a);
 }
 
-// Pop status from stack
 uint8_t nes6502::PLP()
 {
-	stkp++;
-	status = read(0x100 + stkp);
-
+	status = pop();
 	SetFlag(U, 1);
 	return 0;
 }
 
-
-// Rotate Left
-uint8_t nes6502::ROL()
-{
-	fetch();
-	temp = (uint16_t)(fetched << 1) | GetFlag(C);
-
-	SetFlag(C, temp & 0xFF00);
-	SetFlag(Z, (temp & 0x00FF) == 0x0000);
-	SetFlag(N, temp & 0x0080);
-
-	if (lookup[opcode].addrmode == &nes6502::IMP)
-		a = temp & 0x00FF;
-	else
-		write(addr_abs, temp & 0x00FF);
-
-	return 0;
-}
-
-// Rotate Right
-uint8_t nes6502::ROR()
-{
-	fetch();
-	temp = (uint16_t)(GetFlag(C) << 7) | (fetched >> 1);
-
-	SetFlag(C, fetched & 0x01);
-	SetFlag(Z, (temp & 0x00FF) == 0x00);
-	SetFlag(N, temp & 0x0080);
-
-	if (lookup[opcode].addrmode == &nes6502::IMP)
-		a = temp & 0x00FF;
-	else
-		write(addr_abs, temp & 0x00FF);
-
-	return 0;
-}
-
-// Return from Interrrupt
 uint8_t nes6502::RTI()
 {
-	stkp++;
-	status = read(0x0100 + stkp);
+	status = pop();
 	status &= ~B;
 	status &= ~U;
 
-	stkp++;
-	pc = (uint16_t)read(0x0100 + stkp);
-	stkp++;
-	pc |= (uint16_t)read(0x0100 + stkp) << 8;			// High and low reconstructed in one go
-
+	pc = (uint16_t)pop();
+	pc |= (uint16_t)pop() << 8;
 	return 0;
 }
 
 uint8_t nes6502::RTS()
 {
-	stkp++;
-	pc = (uint16_t)read(0x0100 + stkp);
-	stkp++;
-	pc |= (uint16_t)read(0x0100 + stkp) << 8;			// High and low reconstructed in one go
-
+	pc = (uint16_t)pop();
+	pc |= (uint16_t)pop() << 8;
 	pc++;
 	return 0;
 }
 
-// Set Carry Flag
-uint8_t nes6502::SEC()
-{
-	SetFlag(C, true);
-	return 0;
-}
-
-// Set Decimal Flag
-uint8_t nes6502::SED()
-{
-	SetFlag(D, true);
-	return 0;
-}
-
-// Set Interrupt Flag
-uint8_t nes6502::SEI()
-{
-	SetFlag(I, true);
-	return 0;
-}
-
-// Store Accumulator at memory address
-uint8_t nes6502::STA()
-{
-	write(addr_abs, a);
-	return 0;
-}
-
-// Store X register at memory address
-uint8_t nes6502::STX()
-{
-	write(addr_abs, x);
-	return 0;
-}
-
-// Store Y register at memory address
-uint8_t nes6502::STY()
-{
-	write(addr_abs, y);
-	return 0;
-}
-
-// Transfer Accumulator to X register
-uint8_t nes6502::TAX()
-{
-	x = a;
-	SetFlag(Z, x == 0x00);
-	SetFlag(N, x & 0x80);
-	return 0;
-}
-
-// Transfer Accumulator to Y register
-uint8_t nes6502::TAY()
-{
-	y = a;
-	SetFlag(Z, y == 0x00);
-	SetFlag(N, y & 0x80);
-	return 0;
-}
-
-// Transfer X register to Accumulator
-uint8_t nes6502::TXA()
-{
-	a = x;
-	SetFlag(Z, a == 0x00);
-	SetFlag(N, a & 0x80);
-	return 0;
-}
-
-// Transfer Y register to Accumulator
-uint8_t nes6502::TYA()
-{
-	a = y;
-	SetFlag(Z, a == 0x00);
-	SetFlag(N, a & 0x80);
-	return 0;
-}
-
-// Transfer Stack Pointer to X register
-uint8_t nes6502::TSX()
-{
-	x = stkp;
-	SetFlag(Z, x == 0x00);
-	SetFlag(N, x & 0x80);
-	return 0;
-}
-
-// Transfer X register to Stack Pointer
-uint8_t nes6502::TXS()
-{
-	stkp = x;
-	return 0;
-}
+uint8_t nes6502::STA() { write(addr_abs, a); return 0; }
+uint8_t nes6502::STX() { write(addr_abs, x); return 0; }
+uint8_t nes6502::STY() { write(addr_abs, y); return 0; }
 
 void nes6502::reset()
 {
@@ -877,8 +472,6 @@ void nes6502::reset()
 	addr_abs = 0xFFFC;
 	uint16_t lo = read(addr_abs + 0);
 	uint16_t hi = read(addr_abs + 1);
-
-	// Set it
 	pc = (hi << 8) | lo;
 
 	// Reset internal registers
@@ -886,7 +479,7 @@ void nes6502::reset()
 	x = 0;
 	y = 0;
 	stkp = 0xFD;
-	status = 0x00 | U;
+	status = 0x00 | U | I;
 
 	// Clear internal variables
 	addr_rel = 0x0000;
@@ -897,57 +490,32 @@ void nes6502::reset()
 	cycles = 8;
 }
 
-void nes6502::irq()
+void nes6502::interrupt(uint16_t vector, uint8_t nCycles)
 {
-	// If interrupts are allowed
-	if (GetFlag(I) == 0)
-	{
-		// Push the program counter to the stack.
-		write(0x0100 + stkp, (pc >> 8) & 0x00FF);
-		stkp--;
-		write(0x0100 + stkp, pc & 0x00FF);
-		stkp--;
-
-		// Then Push the status register to the stack
-		SetFlag(B, 0);
-		SetFlag(U, 1);
-		SetFlag(I, 1);
-		write(0x0100 + stkp, status);
-		stkp--;
-
-		// Read new program counter location from fixed address
-		addr_abs = 0xFFFE;
-		uint16_t lo = read(addr_abs + 0);
-		uint16_t hi = read(addr_abs + 1);
-		pc = (hi << 8) | lo;
-
-		// IRQ take time
-		cycles = 7;
-	}
-}
-
-// A Non-Maskable Interrupt behaves in exactly the same way as a
-// regular IRQ, but reads the new program counter address
-// form location 0xFFFA.
-void nes6502::nmi()
-{
-	write(0x0100 + stkp, (pc >> 8) & 0x00FF);
-	stkp--;
-	write(0x0100 + stkp, pc & 0x00FF);
-	stkp--;
+	push((pc >> 8) & 0x00FF);
+	push(pc & 0x00FF);
 
 	SetFlag(B, 0);
 	SetFlag(U, 1);
 	SetFlag(I, 1);
-	write(0x0100 + stkp, status);
-	stkp--;
+	push(status);
 
-	addr_abs = 0xFFFA;
-	uint16_t lo = read(addr_abs + 0);
-	uint16_t hi = read(addr_abs + 1);
+	uint16_t lo = read(vector + 0);
+	uint16_t hi = read(vector + 1);
 	pc = (hi << 8) | lo;
 
-	cycles = 8;
+	cycles = nCycles;
+}
+
+void nes6502::irq()
+{
+	if (GetFlag(I) == 0)
+		interrupt(0xFFFE, 7);
+}
+
+void nes6502::nmi()
+{
+	interrupt(0xFFFA, 8);
 }
 
 // Returns the value of a specific bit of the status register
@@ -964,18 +532,6 @@ void nes6502::SetFlag(FLAGS6502 f, bool v)
 	else
 		status &= ~f;
 }
-
-
-
-
-
-
-
-
-
-
-
-
 
 bool nes6502::complete()
 {
